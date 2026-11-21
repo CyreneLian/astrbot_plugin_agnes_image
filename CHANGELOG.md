@@ -1,5 +1,11 @@
 # 📊 astrbot_plugin_agnes_image CHANGELOG
 
+## 🌸 v2.3.6 (2026-11-22)
+
+> **版本定位**：适配 AstrBot v4.29.4 文件服务数据结构的小修复版本。
+
+- **修复文件服务补丁与新版 AstrBot 的兼容性**：插件的「AstrBot 文件服务永久链接补丁」会替换全局 `file_token_service.handle_file`，但补丁内部按旧版格式将 `staged_files` 记录解包为 2 个字段；AstrBot v4.29.4 已改为 3 元组（路径 / 过期时间 / 是否单次使用），导致所有经 `/api/file` 访问的文件请求抛出 `too many values to unpack (expected 2)` 并返回 400。现改为按索引读取前两个字段，同时兼容 2 元组与 3 元组。此前该问题会使面板中全部插件图标及各类文件链接失效，修复后恢复正常。
+
 ## 🌸 v2.3.5 (2026-10-06)
 
 > **版本定位**：同步官方下架了 agnes-video-v2.0 模型与同步官方最新视频参数等的小修复版本。

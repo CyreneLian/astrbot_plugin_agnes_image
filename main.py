@@ -76,7 +76,7 @@ _AGNES_FILE_SERVICE_MAGIC_PATCHED = False
 @register(
     "astrbot_plugin_agnes_image",
     "往昔的涟漪",
-    "Agnes AI 图像与视频生成插件，依据 Agnes 官方文档进行了原生适配以实现完全免费、较高质量的定制化生成体验，支持文生图、图生图以及视频生成。",
+    "Agnes AI 图像与视频生成插件，依据 Agnes 官方文档进行了原生适配以实现完全免费、较高质量的定制化生成体验，支持文生图、图生图以及视频生成，并内置了大模型原生生图/改图工具和大模型原生视频双子工具。",
     "2.3.5",
     "https://github.com/CyreneLian/astrbot_plugin_agnes_image",
 )
@@ -146,7 +146,9 @@ class AgnesImagePlugin(Star):
                     if file_token not in file_token_service.staged_files:
                         raise KeyError(f"无效或过期的文件 token: {file_token}")
 
-                    file_path, expire_time = file_token_service.staged_files[file_token]
+                    # compat: AstrBot v4.29.4 stores 3-tuple (path, expire, single_use)
+                    _entry = file_token_service.staged_files[file_token]
+                    file_path, expire_time = _entry[0], _entry[1]
                     if time.time() > expire_time:
                         file_token_service.staged_files.pop(file_token, None)
                         raise KeyError(f"无效或过期的文件 token: {file_token}")
