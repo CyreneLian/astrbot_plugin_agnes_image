@@ -636,6 +636,30 @@ V25_DURATION_MAP = {
 # 2.5 系列支持的画幅比（额外支持 21:9）
 V25_RATIOS = {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
 
+# ==========================================
+# 视频生成功能 (Agnes-Video-3.0-Preview)
+# ==========================================
+
+# Agnes Video 3.0 Preview：新一代文生视频模型，仅支持 text 模式（不支持参考图 / 首尾帧）
+# 官方文档：https://wiki.agnes-ai.cn/zh-Hans/docs/agnes-video-30-preview
+VIDEO_30_MODELS = {"agnes-video-3.0-preview"}
+
+# 3.0 Preview 固定只输出 1080P（官方仅提供该档位）
+V30_SIZE = "1080P"
+V30_SIZES = {"1080P"}
+
+# 3.0 Preview 时长映射：官方单次最长 15 秒（以字符串传入）
+V30_DURATION_MAP = {
+    "5s": "5",
+    "10s": "10",
+    "12s": "12",
+    "15s": "15",
+}
+
+# 3.0 Preview 官方文档示例使用 16:9，未枚举全部画幅取值；
+# 沿用平台统一画幅白名单（与 2.5 系列一致），非法比例直接抛错拦截。
+V30_RATIOS = {"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
+
 
 def _pick_video_url(data: dict[str, Any]) -> str | None:
     candidates = [
@@ -821,6 +845,72 @@ def _build_video_payload_v25(config: AgnesVideoRequestConfig) -> dict[str, Any]:
     return payload
 
 
+def _resolve_v30_size(model: str, res: str) -> str:
+    """3.0 Preview 分辨率严格解析：官方仅支持 1080P，其余档位一律拦截报错。"""
+    res_norm = str(res).strip().upper()
+    if res_norm in V30_SIZES:
+        return V30_SIZE
+    raise ValueError(
+        f"分辨率档位不受 {model} 支持: {res}。"
+        f"模型 {model} 支持的分辨率: {V30_SIZE}"
+    )
+
+
+def _resolve_v30_ratio(model: str, ratio: str) -> str:
+    """3.0 Preview 长宽比严格解析：白名单外直接抛错，不再静默回退 16:9。"""
+    if ratio not in V30_RATIOS:
+        raise ValueError(
+            f"长宽比不受 {model} 支持: {ratio}。"
+            f"模型 {model} 支持的长宽比: {' / '.join(sorted(V30_RATIOS, key=lambda r: -int(r.split(':')[0])/int(r.split(':')[1])))}"
+        )
+    return ratio
+
+
+def _resolve_v30_seconds(model: str, dur: str) -> str:
+    """3.0 Preview 时长严格解析：仅接受 5/10/12/15 秒档位。"""
+    dur = str(dur).strip().lower()
+    if dur in V30_DURATION_MAP:
+        return V30_DURATION_MAP[dur]
+    raise ValueError(
+        f"视频时长不受 {model} 支持: {dur}。"
+        f"模型 {model} 支持的时长: 5s/10s/12s/15s（单次最长 15 秒）"
+    )
+
+
+def _build_video_payload_v30(config: AgnesVideoRequestConfig) -> dict[str, Any]:
+    """Agnes Video 3.0 Preview：仅文生视频，seconds/mode/size/aspect_ratio 参数体系。"""
+    model = config.model
+    res = config.resolution or "1080P"
+    ratio = config.aspect_ratio or "16:9"
+    dur = config.duration or "5s"
+
+    if not (config.prompt or "").strip():
+        raise ValueError("请提供视频描述 prompt，不能为空。")
+
+    # 官方明确：3.0 Preview 仅支持 text 模式，图生视频 / 关键帧 / 参考图模式均不受支持
+    _ref_images = [ref.strip() for ref in (config.reference_images or []) if ref and ref.strip()]
+    if _ref_images:
+        raise ValueError(
+            f"{model} 仅支持文生视频，不支持参考图（图生视频 / 关键帧）。"
+            f"如需图生视频请切换至 agnes-video-2.5-flash 或 agnes-video-2.5。"
+        )
+
+    size = _resolve_v30_size(model, res)
+    ratio = _resolve_v30_ratio(model, ratio)
+    seconds = _resolve_v30_seconds(model, dur)
+
+    payload: dict[str, Any] = {
+        "model": model,
+        "prompt": config.prompt,
+        "seconds": seconds,
+        "mode": "text",
+        "size": size,
+        "aspect_ratio": ratio,
+    }
+
+    return payload
+
+
 V20_RESOLUTIONS = {"480p", "720p", "1080p"}
 V20_RATIOS = {"16:9", "9:16", "1:1", "4:3", "3:4"}
 V20_DURATIONS = {"5s", "10s", "12s", "15s", "18s"}
@@ -875,7 +965,9 @@ def _build_video_payload_v20(config: AgnesVideoRequestConfig) -> dict[str, Any]:
 
 
 def _build_video_payload(config: AgnesVideoRequestConfig) -> dict[str, Any]:
-    """按模型分流：2.5 系列走新参数体系，其余走 V2.0 旧体系。"""
+    """按模型分流：3.0 Preview / 2.5 系列走新参数体系，其余走 V2.0 旧体系。"""
+    if config.model in VIDEO_30_MODELS:
+        return _build_video_payload_v30(config)
     if config.model in VIDEO_25_MODELS:
         return _build_video_payload_v25(config)
     return _build_video_payload_v20(config)

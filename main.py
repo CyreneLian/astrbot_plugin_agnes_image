@@ -39,6 +39,7 @@ from .agnes_api import (
     PRESET_ASPECT_RATIOS,
     PRESET_RESOLUTIONS,
     PRESET_QUALITIES,
+    VIDEO_30_MODELS,
     _close_agnes_sessions,
     generate_image,
     generate_video_task,
@@ -50,11 +51,12 @@ AGNES_MODELS = [
     "agnes-image-2.5-flash",
 ]
 
-# Agnes 视频生成模型列表
+# Agnes 视频生成模型列表（顺序与配置面板下拉一致：2.5 系列在前，3.0 Preview 在后）
 AGNES_VIDEO_MODELS = [
     "agnes-video-v2.0",
     "agnes-video-2.5-flash",
     "agnes-video-2.5",
+    "agnes-video-3.0-preview",
 ]
 
 # 官方已下线的视频模型 → 保留兼容但拦截调用，提示改用 2.5 系列
@@ -77,7 +79,7 @@ _AGNES_FILE_SERVICE_MAGIC_PATCHED = False
     "astrbot_plugin_agnes_image",
     "往昔的涟漪",
     "Agnes AI 图像与视频生成插件，依据 Agnes 官方文档进行了原生适配以实现完全免费、较高质量的定制化生成体验，支持文生图、图生图以及视频生成，并内置了大模型原生生图/改图工具和大模型原生视频双子工具。",
-    "2.3.5",
+    "2.4.0",
     "https://github.com/CyreneLian/astrbot_plugin_agnes_image",
 )
 class AgnesImagePlugin(Star):
@@ -954,14 +956,15 @@ class AgnesImagePlugin(Star):
         大模型在成功获得 task_id 后，必须立即向用户回复一条自然语言消息（告知任务已成功提交，并提醒用户过几分钟后再让大模型进行进度查询）。
 
         支持的视频模型及其参数：
-        - agnes-video-2.5-flash：分辨率 720P；比例 16:9/9:16/1:1/4:3/3:4/21:9；时长 5s/10s/12s。
-        - agnes-video-2.5：分辨率 720P/1080P/2K；比例 16:9/9:16/1:1/4:3/3:4/21:9；时长 5s/10s/12s。
+        - agnes-video-3.0-preview：仅文生视频（不支持参考图）；分辨率 1080P；比例 16:9/9:16/1:1/4:3/3:4/21:9；时长 5s/10s/12s/15s。
+        - agnes-video-2.5-flash：支持文生视频与图生视频；分辨率 720P；比例 16:9/9:16/1:1/4:3/3:4/21:9；时长 5s/10s/12s。
+        - agnes-video-2.5：支持文生视频与图生视频；分辨率 720P/1080P/2K；比例 16:9/9:16/1:1/4:3/3:4/21:9；时长 5s/10s/12s。
 
         注意：所有参数需与所选模型匹配（具体支持范围见上方模型说明）；如果用户没有明确要求某个参数，请留空该参数，使用插件默认值。
 
         Args:
             prompt (str): 视频生成的详细描述（建议使用较详细英文描述或中文描述）。
-            model (str, optional): 视频模型，可选 agnes-video-2.5-flash / agnes-video-2.5（注意：agnes-video-2.5 为付费模型，如无用户明确要求请勿主动使用）。
+            model (str, optional): 视频模型，可选 agnes-video-3.0-preview / agnes-video-2.5-flash / agnes-video-2.5（注意：agnes-video-3.0-preview 与 agnes-video-2.5 均为付费模型，如无用户明确要求请勿主动使用）。
             resolution (str, optional): 视频分辨率档位。
             aspect_ratio (str, optional): 视频长宽比。
             duration (str, optional): 视频时长。
@@ -985,6 +988,14 @@ class AgnesImagePlugin(Star):
                 is_img2img = True
                 break
 
+        # 3.0 Preview 仅支持文生视频：携带参考图时前置拦截，避免白白上传参考图后被云端拒绝
+        _pending_model = (model.strip() or opts.get("model") or self.plugin_config.video_model).strip()
+        if is_img2img and _pending_model in VIDEO_30_MODELS:
+            return (
+                f"error:{_pending_model} 仅支持文生视频，不支持参考图（图生视频 / 关键帧）。"
+                f"如需图生视频请改用 agnes-video-2.5-flash（免费）或 agnes-video-2.5。"
+            )
+
         if is_img2img:
             try:
                 ref_images, _, _, _ = await self._extract_video_reference_images(event)
@@ -1004,6 +1015,10 @@ class AgnesImagePlugin(Star):
         res = resolution.strip() or self.plugin_config.video_default_resolution
         ratio = aspect_ratio.strip() or self.plugin_config.video_default_aspect_ratio
         duration_val = duration.strip() or self.plugin_config.video_default_duration
+
+        # 3.0 Preview 固定 1080P：大模型未显式传分辨率时按模型自动对齐
+        if video_model in VIDEO_30_MODELS and not resolution.strip():
+            res = "1080P"
 
         # 严格按所选模型校验，非法参数全部收集后组合返回错误（不再静默回退默认值）
         _caps = self._video_model_caps(video_model)
@@ -1065,7 +1080,9 @@ class AgnesImagePlugin(Star):
                     return f"error:提交视频任务失败 (HTTP {resp.status}) - {detail}"
                 import json
                 data = json.loads(body)
-                task_id = data.get("id") or data.get("task_id")
+                # 官方查询接口以 video_id 为准：3.0 Preview 文档明确 id / task_id 不能替代 video_id
+                # 传入查询参数，故优先返回 video_id，取不到时再回退 id / task_id。
+                task_id = data.get("video_id") or data.get("id") or data.get("task_id")
                 if not task_id:
                     return f"error:提交视频任务失败，未获取到 task_id: {data}"
                 return f"success:task_id={task_id}"
@@ -1280,6 +1297,14 @@ class AgnesImagePlugin(Star):
     def _video_model_caps(self, model: str) -> dict:
         """按当前模型返回支持的分辨率/比例集合与提示文本"""
         m = (model or "").strip()
+        if m == "agnes-video-3.0-preview":
+            return {
+                "res": ["1080P"],
+                "ratio": ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+                "res_label": "1080P",
+                "durations": ["5s", "10s", "12s", "15s"],
+                "durations_label": "5s / 10s / 12s / 15s",
+            }
         if m == "agnes-video-2.5-flash":
             return {
                 "res": ["720P"],
@@ -1346,6 +1371,15 @@ class AgnesImagePlugin(Star):
                 f"请改用：{' / '.join(_alive)}"
             )
             return
+        # 3.0 Preview 仅支持文生视频：携带参考图时前置拦截，避免提交后被云端 400 拒绝
+        if video_model in VIDEO_30_MODELS:
+            for comp in self.image_service._get_all_message_components(event):
+                if isinstance(comp, AstrImage):
+                    yield event.plain_result(
+                        f"❌ {video_model} 仅支持文生视频，不支持参考图（图生视频 / 关键帧）。\n"
+                        f"如需图生视频请改用 agnes-video-2.5-flash（免费）或 agnes-video-2.5。"
+                    )
+                    return
         video_duration = opts.get("duration") or self.plugin_config.video_default_duration
         video_output_format = self.plugin_config.video_output_format
 
@@ -1382,6 +1416,11 @@ class AgnesImagePlugin(Star):
 
         res = opts.get("res") or self.plugin_config.video_default_resolution
         ratio = opts.get("ratio") or self.plugin_config.video_default_aspect_ratio
+
+        # 3.0 Preview 固定 1080P：用户未显式指定分辨率时按模型自动对齐，
+        # 避免配置面板默认值仍是 720P 导致每条指令都必然报参数错误
+        if video_model in VIDEO_30_MODELS and not opts.get("res"):
+            res = "1080P"
         
         keep_original_size = self.plugin_config.video_keep_original_size
         if opts.get("keep_size") is True:
@@ -1468,7 +1507,7 @@ class AgnesImagePlugin(Star):
     @filter.command("Agnes帮助")
     async def cmd_help(self, event: AstrMessageEvent):
         """查看帮助"""
-        help_text = """🎨 Agnes 图像与视频生成插件帮助 v2.3.5
+        help_text = """🎨 Agnes 图像与视频生成插件帮助 v2.4.0
 ━━━━━━━━━━━━
 🌸 核心指令：
 • 生图 <描述> - 生成图片
@@ -1478,16 +1517,17 @@ class AgnesImagePlugin(Star):
 
 💡 内联参数（直接跟在描述后）：
 • 尺寸1K/2K/4K (生图) - 指定分辨率档
-• 尺寸720P/1080P/2K (生视频，按模型支持)
-• 时长5s/10s/12s (生视频，按模型支持)
+• 尺寸720P/1080P/2K (生视频，按模型支持；3.0-preview 仅 1080P)
+• 时长5s/10s/12s/15s (生视频，按模型支持)
 • 比例1:1/16:9/4:3/3:2/9:16/4:5/5:4/21:9/3:4/2:3 - 长宽比
 • 质量高/中/低/自动 - 附加质量词
-• 模型agnes-video-2.5-flash / agnes-image-2.5-flash 等 - 指定具体模型（也可简写 flash / 2.5image）
+• 模型agnes-video-3.0-preview / agnes-video-2.5-flash / agnes-image-2.5-flash 等 - 指定具体模型（也可简写 3.0 / flash / 2.5image）
 • 保留原比例 - 自动按参考图原比例生图/视频
 
 📝 示例：
 生图 一只粉色的小狐狸 尺寸2K 比例16:9 质量高
 改图 把它变成赛博朋克风格 保留原比例
 生视频 巨浪拍打礁石 尺寸720p 比例16:9
+生视频 雨夜霓虹街头 镜头缓缓推进 模型3.0 时长15s
 """
         yield event.plain_result(help_text)

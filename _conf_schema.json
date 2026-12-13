@@ -124,17 +124,18 @@
       "video_model": {
         "type": "string",
         "description": "默认生视频模型",
-        "hint": "选择默认视频生成模型。注意：agnes-video-2.5 为付费模型",
+        "hint": "选择默认视频生成模型。注意：agnes-video-3.0-preview 与 agnes-video-2.5 为付费模型。",
         "options": [
           "agnes-video-2.5-flash",
-          "agnes-video-2.5"
+          "agnes-video-2.5",
+          "agnes-video-3.0-preview"
         ],
         "default": "agnes-video-2.5-flash"
       },
       "video_default_resolution": {
         "type": "string",
         "description": "默认视频分辨率",
-        "hint": "选择默认视频分辨率档位。2.5 flash 只支持 720P。",
+        "hint": "选择默认视频分辨率档位。2.5 flash 只支持 720P；3.0-preview 只支持 1080P。",
         "options": [
           "720P",
           "1080P",
@@ -159,11 +160,12 @@
       "video_default_duration": {
         "type": "string",
         "description": "默认视频时长",
-        "hint": "选择默认视频时长。时长越长，等待越久。",
+        "hint": "选择默认视频时长。时长越长，等待越久。2.5 系列最长 12s；3.0-preview 支持 15s。",
         "options": [
           "5s",
           "10s",
-          "12s"
+          "12s",
+          "15s"
         ],
         "default": "12s"
       },
