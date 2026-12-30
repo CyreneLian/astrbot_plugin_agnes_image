@@ -1,5 +1,9 @@
 # 📊 astrbot_plugin_agnes_image CHANGELOG
 
+## 🌸 v2.4.1 (2026-12-30)
+
+- 更新了插件文档。
+
 ## 🌸 v2.4.0 (2026-12-13)
 
 > **版本定位**：接入 Agnes Video 3.0 Preview 原生文生视频模型的模型扩展版本。
